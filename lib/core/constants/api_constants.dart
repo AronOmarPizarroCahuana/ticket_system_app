@@ -6,7 +6,7 @@ class ApiConstants {
   ApiConstants._();
 
   /// URL base del backend (HTTP) - Para API REST
-  static const String baseUrl = 'http://192.168.1.8:8080/api';
+  static const String baseUrl = 'http://192.168.137.1:8080/api';
 
   /// ⚠️ NOTA: No necesitamos wsUrl separada para SockJS
   /// El servicio construye la URL automáticamente desde baseUrl
@@ -16,13 +16,13 @@ class ApiConstants {
   static const String getMeEndpoint = '/auth/me';
 
   /// Endpoints - Users
-
   static String getUserEndpoint(String userId) => '/users/$userId';
   static String updateUserEndpoint(String userId) => '/users/$userId';
   static String changePasswordEndpoint(String userId) =>
       '/users/$userId/password';
   static String uploadPhotoEndpoint(String userId) => '/users/$userId/photo';
   static String deletePhotoEndpoint(String userId) => '/users/$userId/photo';
+  static const String completionsEndpoint = '/task-completions';
 
   /// Endpoints - Notifications
   static String getAllNotificationsEndpoint(String userId) =>

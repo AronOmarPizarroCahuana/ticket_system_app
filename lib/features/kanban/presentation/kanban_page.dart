@@ -1,3 +1,5 @@
+// lib/features/kanban/presentation/kanban_page.dart
+
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/app_header.dart';
@@ -7,6 +9,7 @@ import '../../boards/data/board_model.dart';
 import '../../tasks/data/task_service.dart';
 import '../../team/data/team_service.dart';
 import '../../team/data/team_model.dart';
+import '../../task-completions/presentation/task_completion_modal.dart'; // ← NUEVO
 import 'widgets/status_column.dart';
 import 'widgets/team_column.dart';
 
@@ -23,14 +26,14 @@ class _KanbanPageState extends State<KanbanPage> {
   final TeamService _teamService = TeamService();
   final WebSocketService _wsService = WebSocketService();
   final ScrollController _scrollController = ScrollController();
-  
+
   List<Board>? _boards;
   List<TeamMember>? _teamMembers;
   bool _isLoading = true;
   bool _isLoadingTeam = true;
   String? _error;
   bool _isDragging = false;
-  
+
   StreamSubscription? _boardUpdateSubscription;
   bool _hasRealtimeUpdate = false;
 
@@ -49,12 +52,31 @@ class _KanbanPageState extends State<KanbanPage> {
     super.dispose();
   }
 
+  // ── Determinar si un boardId es el último tablero ──────────────────────────
+  /// Retorna true cuando [boardId] corresponde al último tablero de la lista.
+  /// Se considera "último" tanto por posición en el array como por el título
+  /// que contenga "cerrado" o "completado".
+  bool _isLastBoard(String boardId) {
+    if (_boards == null || _boards!.isEmpty) return false;
+
+    // 1. Por título semántico (cerrado / completado)
+    final board = _boards!.firstWhere(
+      (b) => b.id == boardId,
+      orElse: () => _boards!.last,
+    );
+    final titleLower = board.title.toLowerCase();
+    if (titleLower.contains('cerrado') || titleLower.contains('completado')) {
+      return true;
+    }
+
+    // 2. Por posición — último elemento de la lista
+    return _boards!.last.id == boardId;
+  }
+
   // Cargar equipo
   Future<void> _loadTeam() async {
     try {
-      setState(() {
-        _isLoadingTeam = true;
-      });
+      setState(() => _isLoadingTeam = true);
 
       final members = await _teamService.getAllMembers();
 
@@ -81,21 +103,15 @@ class _KanbanPageState extends State<KanbanPage> {
         if (!mounted) return;
 
         print('📋 Actualización de tablero recibida: ${update['type']}');
-        
-        setState(() {
-          _hasRealtimeUpdate = true;
-        });
+
+        setState(() => _hasRealtimeUpdate = true);
 
         Future.delayed(const Duration(seconds: 2), () {
-          if (mounted) {
-            setState(() {
-              _hasRealtimeUpdate = false;
-            });
-          }
+          if (mounted) setState(() => _hasRealtimeUpdate = false);
         });
 
         final type = update['type'] as String?;
-        
+
         switch (type) {
           case 'TASK_MOVED':
             _handleRealtimeTaskMoved(update);
@@ -120,7 +136,7 @@ class _KanbanPageState extends State<KanbanPage> {
         print('❌ Error en stream de actualizaciones: $error');
       },
     );
-    
+
     print('✅ Listener de WebSocket configurado en KanbanPage');
   }
 
@@ -143,8 +159,9 @@ class _KanbanPageState extends State<KanbanPage> {
         orElse: () => _boards!.first,
       );
 
-      final taskIndex = fromBoard.tasks?.indexWhere((t) => t.id == taskId) ?? -1;
-      
+      final taskIndex =
+          fromBoard.tasks?.indexWhere((t) => t.id == taskId) ?? -1;
+
       if (taskIndex == -1) {
         print('⚠️ Tarea no encontrada en el tablero origen');
         return;
@@ -201,7 +218,7 @@ class _KanbanPageState extends State<KanbanPage> {
     setState(() {
       try {
         final newTask = Task.fromJson(taskData);
-        
+
         final board = _boards!.firstWhere(
           (b) => b.id == boardId,
           orElse: () => _boards!.first,
@@ -209,7 +226,7 @@ class _KanbanPageState extends State<KanbanPage> {
 
         board.tasks ??= [];
         board.tasks!.add(newTask);
-        
+
         print('✅ Nueva tarea agregada en tiempo real: ${newTask.id}');
       } catch (e) {
         print('❌ Error al agregar tarea: $e');
@@ -231,10 +248,10 @@ class _KanbanPageState extends State<KanbanPage> {
     setState(() {
       try {
         final updatedTask = Task.fromJson(taskData);
-        
+
         for (var board in _boards!) {
           if (board.tasks == null) continue;
-          
+
           final taskIndex = board.tasks!.indexWhere((t) => t.id == taskId);
           if (taskIndex != -1) {
             board.tasks![taskIndex] = updatedTask;
@@ -261,7 +278,7 @@ class _KanbanPageState extends State<KanbanPage> {
     setState(() {
       for (var board in _boards!) {
         if (board.tasks == null) continue;
-        
+
         final taskIndex = board.tasks!.indexWhere((t) => t.id == taskId);
         if (taskIndex != -1) {
           board.tasks!.removeAt(taskIndex);
@@ -299,32 +316,18 @@ class _KanbanPageState extends State<KanbanPage> {
 
   Map<String, dynamic> _getBoardConfig(String title) {
     final titleLower = title.toLowerCase();
-    
+
     if (titleLower.contains('pendiente')) {
-      return {
-        'icon': Icons.pending_actions,
-        'color': Colors.orange,
-      };
+      return {'icon': Icons.pending_actions, 'color': Colors.orange};
     } else if (titleLower.contains('asignado')) {
-      return {
-        'icon': Icons.assignment_ind,
-        'color': Colors.purple,
-      };
+      return {'icon': Icons.assignment_ind, 'color': Colors.purple};
     } else if (titleLower.contains('proceso')) {
-      return {
-        'icon': Icons.sync,
-        'color': Colors.teal,
-      };
-    } else if (titleLower.contains('cerrado') || titleLower.contains('completado')) {
-      return {
-        'icon': Icons.check_circle,
-        'color': Colors.green,
-      };
+      return {'icon': Icons.sync, 'color': Colors.teal};
+    } else if (titleLower.contains('cerrado') ||
+        titleLower.contains('completado')) {
+      return {'icon': Icons.check_circle, 'color': Colors.green};
     } else {
-      return {
-        'icon': Icons.circle,
-        'color': Colors.grey,
-      };
+      return {'icon': Icons.circle, 'color': Colors.grey};
     }
   }
 
@@ -341,7 +344,7 @@ class _KanbanPageState extends State<KanbanPage> {
     if (position.dx > screenWidth - edgeThreshold) {
       final maxScroll = _scrollController.position.maxScrollExtent;
       final currentScroll = _scrollController.offset;
-      
+
       if (currentScroll < maxScroll) {
         _scrollController.jumpTo(
           (currentScroll + scrollSpeed).clamp(0.0, maxScroll),
@@ -349,10 +352,13 @@ class _KanbanPageState extends State<KanbanPage> {
       }
     } else if (position.dx < edgeThreshold) {
       final currentScroll = _scrollController.offset;
-      
+
       if (currentScroll > 0) {
         _scrollController.jumpTo(
-          (currentScroll - scrollSpeed).clamp(0.0, _scrollController.position.maxScrollExtent),
+          (currentScroll - scrollSpeed).clamp(
+            0.0,
+            _scrollController.position.maxScrollExtent,
+          ),
         );
       }
     }
@@ -361,12 +367,9 @@ class _KanbanPageState extends State<KanbanPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: const AppHeader(
-        title: 'Tablero',
-      ),
+      appBar: const AppHeader(title: 'Tablero'),
       body: Stack(
         children: [
-          // Contenido principal
           _isLoading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
@@ -374,7 +377,11 @@ class _KanbanPageState extends State<KanbanPage> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.error_outline, size: 64, color: Colors.red),
+                          const Icon(
+                            Icons.error_outline,
+                            size: 64,
+                            color: Colors.red,
+                          ),
                           const SizedBox(height: 16),
                           Text(_error!, textAlign: TextAlign.center),
                           const SizedBox(height: 16),
@@ -391,11 +398,18 @@ class _KanbanPageState extends State<KanbanPage> {
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.dashboard_outlined, size: 80, color: Colors.grey[400]),
+                              Icon(
+                                Icons.dashboard_outlined,
+                                size: 80,
+                                color: Colors.grey[400],
+                              ),
                               const SizedBox(height: 16),
                               Text(
                                 'No hay tableros configurados',
-                                style: TextStyle(fontSize: 18, color: Colors.grey[600]),
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  color: Colors.grey[600],
+                                ),
                               ),
                             ],
                           ),
@@ -416,9 +430,8 @@ class _KanbanPageState extends State<KanbanPage> {
                               scrollDirection: Axis.horizontal,
                               padding: const EdgeInsets.all(16),
                               physics: const BouncingScrollPhysics(),
-                              itemCount: _boards!.length + 1, // +1 para columna de equipo
+                              itemCount: _boards!.length + 1,
                               itemBuilder: (context, index) {
-                                // Primera columna: Equipo
                                 if (index == 0) {
                                   return TeamColumn(
                                     members: _teamMembers ?? [],
@@ -426,7 +439,6 @@ class _KanbanPageState extends State<KanbanPage> {
                                   );
                                 }
 
-                                // Resto de columnas: Boards
                                 final boardIndex = index - 1;
                                 final board = _boards![boardIndex];
                                 final config = _getBoardConfig(board.title);
@@ -438,9 +450,14 @@ class _KanbanPageState extends State<KanbanPage> {
                                   icon: config['icon'],
                                   color: config['color'],
                                   tasks: tasks,
-                                  onTaskMoved: (task, newBoardId) => _handleTaskMoved(task, newBoardId),
-                                  onDragStarted: () => setState(() => _isDragging = true),
-                                  onDragEnded: () => setState(() => _isDragging = false),
+                                  // ── Pasar si es el último tablero ──────
+                                  isLastBoard: _isLastBoard(board.id),
+                                  onTaskMoved: (task, newBoardId) =>
+                                      _handleTaskMoved(task, newBoardId),
+                                  onDragStarted: () =>
+                                      setState(() => _isDragging = true),
+                                  onDragEnded: () =>
+                                      setState(() => _isDragging = false),
                                 );
                               },
                             ),
@@ -455,7 +472,10 @@ class _KanbanPageState extends State<KanbanPage> {
               right: 0,
               child: Center(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.blue,
                     borderRadius: BorderRadius.circular(20),
@@ -490,15 +510,18 @@ class _KanbanPageState extends State<KanbanPage> {
     );
   }
 
+  // ── Lógica principal de movimiento ─────────────────────────────────────────
   void _handleTaskMoved(Task task, String newBoardId) async {
     final originalBoardId = task.boardId;
-    
+    final isCompletionBoard = _isLastBoard(newBoardId);
+
+    // Actualización optimista en UI
     setState(() {
       final fromBoard = _boards!.firstWhere((b) => b.id == task.boardId);
       final toBoard = _boards!.firstWhere((b) => b.id == newBoardId);
-      
+
       fromBoard.tasks?.removeWhere((t) => t.id == task.id);
-      
+
       final updatedTask = Task(
         id: task.id,
         title: task.title,
@@ -516,7 +539,7 @@ class _KanbanPageState extends State<KanbanPage> {
         updatedAt: task.updatedAt,
         enabled: task.enabled,
       );
-      
+
       toBoard.tasks ??= [];
       toBoard.tasks!.add(updatedTask);
     });
@@ -538,8 +561,20 @@ class _KanbanPageState extends State<KanbanPage> {
       );
 
       print('✅ Tarea movida exitosamente');
-      
-      if (mounted) {
+
+      // ── Si es el último tablero → mostrar modal de completación ──────────
+      if (isCompletionBoard && mounted) {
+        // Pequeño delay para que el usuario vea el movimiento antes del modal
+        await Future.delayed(const Duration(milliseconds: 300));
+
+        if (mounted) {
+          _showCompletionModal(
+            task: task.copyWith(boardId: newBoardId),
+            targetBoardId: newBoardId,
+            originalBoardId: originalBoardId,
+          );
+        }
+      } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('✅ Tarea movida'),
@@ -550,9 +585,8 @@ class _KanbanPageState extends State<KanbanPage> {
       }
     } catch (e) {
       print('❌ Error: $e');
-      
       await _loadBoards();
-      
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -563,5 +597,145 @@ class _KanbanPageState extends State<KanbanPage> {
         );
       }
     }
+  }
+
+  // ── Mostrar modal de completación ──────────────────────────────────────────
+  void _showCompletionModal({
+    required Task task,
+    required String targetBoardId,
+    required String originalBoardId,
+  }) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      isDismissible: false,        // Obliga a usar los botones del modal
+      enableDrag: false,
+      builder: (context) => TaskCompletionModal(
+        task: task,
+        targetBoardId: targetBoardId,
+        onCompleted: () {
+          // El movimiento ya fue hecho; solo refrescamos para tener
+          // datos actualizados del backend.
+          _loadBoards();
+        },
+        onCancelled: () {
+          // Revertir el movimiento visualmente y en el backend
+          _revertTaskMove(
+            task: task,
+            fromBoardId: targetBoardId,
+            toBoardId: originalBoardId,
+          );
+        },
+      ),
+    );
+  }
+
+  // ── Revertir movimiento si el usuario cancela ──────────────────────────────
+  Future<void> _revertTaskMove({
+    required Task task,
+    required String fromBoardId,
+    required String toBoardId,
+  }) async {
+    // Optimistic UI revert
+    setState(() {
+      final fromBoard = _boards!.firstWhere(
+        (b) => b.id == fromBoardId,
+        orElse: () => _boards!.first,
+      );
+      final toBoard = _boards!.firstWhere(
+        (b) => b.id == toBoardId,
+        orElse: () => _boards!.first,
+      );
+
+      fromBoard.tasks?.removeWhere((t) => t.id == task.id);
+
+      final revertedTask = Task(
+        id: task.id,
+        title: task.title,
+        description: task.description,
+        assignedTo: task.assignedTo,
+        assignedUsers: task.assignedUsers,
+        priority: task.priority,
+        dueDate: task.dueDate,
+        latitude: task.latitude,
+        longitude: task.longitude,
+        boardId: toBoardId,
+        status: task.status,
+        position: toBoard.tasks?.length ?? 0,
+        createdAt: task.createdAt,
+        updatedAt: task.updatedAt,
+        enabled: task.enabled,
+      );
+
+      toBoard.tasks ??= [];
+      toBoard.tasks!.add(revertedTask);
+    });
+
+    try {
+      final toBoard = _boards!.firstWhere((b) => b.id == toBoardId);
+      final newIndex = (toBoard.tasks?.length ?? 1) - 1;
+
+      await _taskService.moveTask(
+        taskId: task.id,
+        fromBoardId: fromBoardId,
+        toBoardId: toBoardId,
+        newIndex: newIndex,
+      );
+
+      print('↩️ Movimiento revertido correctamente');
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('↩️ Movimiento cancelado'),
+            backgroundColor: Colors.orange,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      print('❌ Error al revertir movimiento: $e');
+      await _loadBoards();
+    }
+  }
+}
+
+// ── Extensión helper para copiar Task con campos modificados ──────────────────
+extension TaskCopyWith on Task {
+  Task copyWith({
+    String? id,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    bool? enabled,
+    String? title,
+    String? description,
+    List<String>? assignedTo,
+    List<AssignedUser>? assignedUsers,
+    String? priority,
+    DateTime? dueDate,
+    String? latitude,
+    String? longitude,
+    String? boardId,
+    String? status,
+    int? position,
+  }) {
+    return Task(
+      id: id ?? this.id,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      enabled: enabled ?? this.enabled,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      assignedTo: assignedTo ?? this.assignedTo,
+      assignedUsers: assignedUsers ?? this.assignedUsers,
+      priority: priority ?? this.priority,
+      dueDate: dueDate ?? this.dueDate,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      boardId: boardId ?? this.boardId,
+      status: status ?? this.status,
+      position: position ?? this.position,
+    );
   }
 }

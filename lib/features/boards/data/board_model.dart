@@ -8,7 +8,7 @@ class Board {
   final String title;
   final String? createdBy;
   final String? status;
-  List<Task>? tasks; // ← QUITAR 'final' para hacerlo mutable
+  List<Task>? tasks; 
 
   Board({
     required this.id,
